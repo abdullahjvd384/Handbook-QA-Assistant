@@ -1,8 +1,11 @@
 """The LLM path, exercised with a fake OpenAI client: no network, no API key."""
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 
-from app.qa.llm import LLMAnswerer
+import pytest
+
+from app.qa.llm import GEMINI_BASE_URL, LLMAnswerer
 from app.qa.service import QAService
 
 from .conftest import TODAY
@@ -150,6 +153,24 @@ def test_llm_needs_an_openai_key(settings, monkeypatch):
     assert not LLMAnswerer(settings).available()
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     assert LLMAnswerer(settings).available()
+
+
+def test_gemini_provider(kb, settings, monkeypatch):
+    gem = replace(settings, llm_provider="gemini", gemini_model="gemini-2.5-flash")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    assert not LLMAnswerer(gem).available()
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    llm = LLMAnswerer(gem)
+    assert llm.available() and llm.model == "gemini-2.5-flash" and llm.key_env == "GEMINI_API_KEY"
+    assert str(llm.client.base_url) == GEMINI_BASE_URL and llm.client.api_key == "test-key"
+    # same request shape as OpenAI, with the Gemini model and a reasoning effort
+    reply = {"answerable": False, "answer": "Not covered.", "citations": []}
+    qa, client = make_service(kb, gem, [reply])
+    qa.ask("Which insurance company provides our dental plan?", as_of=TODAY, mode="llm")
+    req = client.requests[0]
+    assert req["model"] == "gemini-2.5-flash" and req["reasoning_effort"] == gem.llm_effort
+    with pytest.raises(ValueError):
+        LLMAnswerer(replace(settings, llm_provider="claude"))
 
 
 def test_unanswerable_from_llm(kb, settings):

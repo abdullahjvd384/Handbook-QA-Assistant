@@ -1,4 +1,6 @@
-"""Grounded answer generation with an OpenAI model (gpt-5.5 by default).
+"""Grounded answer generation with an OpenAI model (gpt-5.5 by default) or a Google Gemini model.
+
+Gemini is called through its OpenAI-compatible endpoint, so both providers share one code path.
 
 Two calls per question: a cheap search-planning call (standalone question + handbook
 vocabulary), then the answer. The model must return JSON: an answer with [n] markers and,
@@ -69,6 +71,13 @@ ANSWER_SCHEMA = {
     "additionalProperties": False,
 }
 
+GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+PROVIDERS = {  # provider -> (display name, API key variable)
+    "openai": ("OpenAI", "OPENAI_API_KEY"),
+    "gemini": ("Gemini", "GEMINI_API_KEY"),
+}
+
+
 class LLMError(RuntimeError):
     pass
 
@@ -110,26 +119,46 @@ def _parse_json(text: str | None) -> dict:
 
 
 class LLMAnswerer:
-    """OpenAI Chat Completions with strict JSON-schema output: search planning and answering."""
+    """Chat Completions (OpenAI, or Gemini's compatible API) with JSON-schema output:
+    search planning and answering."""
 
     def __init__(self, settings: Settings, client=None):
+        if settings.llm_provider not in PROVIDERS:
+            raise ValueError(f"HANDBOOK_LLM_PROVIDER must be one of {sorted(PROVIDERS)}")
         self.settings = settings
         self._client = client
         self._lock = threading.Lock()
         self.calls = 0
 
     @property
+    def provider(self) -> str:
+        return self.settings.llm_provider
+
+    @property
+    def provider_name(self) -> str:
+        return PROVIDERS[self.provider][0]
+
+    @property
+    def key_env(self) -> str:
+        """Name of the environment variable holding this provider's API key."""
+        return PROVIDERS[self.provider][1]
+
+    @property
     def model(self) -> str:
-        return self.settings.openai_model
+        return self.settings.gemini_model if self.provider == "gemini" else self.settings.openai_model
 
     def available(self) -> bool:
-        return self._client is not None or bool(os.getenv("OPENAI_API_KEY"))
+        return self._client is not None or bool(os.getenv(self.key_env))
 
     @property
     def client(self):
         if self._client is None:
             import openai
-            self._client = openai.OpenAI(max_retries=2, timeout=60.0)
+            if self.provider == "gemini":
+                self._client = openai.OpenAI(api_key=os.getenv("GEMINI_API_KEY"), base_url=GEMINI_BASE_URL,
+                                             max_retries=2, timeout=60.0)
+            else:
+                self._client = openai.OpenAI(max_retries=2, timeout=60.0)
         return self._client
 
     def _create(self, system: str, messages: list[dict], schema: dict, effort: str) -> dict:
@@ -143,14 +172,14 @@ class LLMAnswerer:
             response_format={"type": "json_schema",
                              "json_schema": {"name": "handbook_answer", "schema": schema, "strict": True}},
         )
-        if self.model.startswith(("gpt-5", "o")):        # reasoning models take an effort setting
+        if self.model.startswith(("gpt-5", "o", "gemini-2.5", "gemini-3")):  # reasoning models take an effort
             kwargs["reasoning_effort"] = effort
         try:
             resp = self.client.chat.completions.create(**kwargs)
         except openai.APIStatusError as exc:
-            raise LLMError(f"OpenAI API error {exc.status_code}: {exc.message}") from exc
+            raise LLMError(f"{self.provider_name} API error {exc.status_code}: {exc.message}") from exc
         except openai.APIConnectionError as exc:
-            raise LLMError(f"Could not reach the OpenAI API: {exc}") from exc
+            raise LLMError(f"Could not reach the {self.provider_name} API: {exc}") from exc
         choice = resp.choices[0]
         if getattr(choice.message, "refusal", None):
             raise LLMError("The model declined to answer.")
@@ -163,7 +192,9 @@ class LLMAnswerer:
         convo = "\n".join(f"{h['role']}: {str(h.get('content', ''))[:1000]}" for h in history[-6:]) or "(none)"
         user = (f"Handbook documents: {'; '.join(titles)}\n\n<conversation>\n{convo}\n</conversation>\n\n"
                 f"Latest message: {question}")
-        data = self._create(SEARCH_PROMPT, [{"role": "user", "content": user}], SEARCH_SCHEMA, effort="low")
+        # Planning is easy: low effort, or no thinking at all when the answer call has none.
+        effort = "none" if self.settings.llm_effort == "none" else "low"
+        data = self._create(SEARCH_PROMPT, [{"role": "user", "content": user}], SEARCH_SCHEMA, effort=effort)
         standalone = str(data.get("question", "")).strip() or question
         query = str(data.get("search_query", "")).strip() or standalone
         return standalone, query

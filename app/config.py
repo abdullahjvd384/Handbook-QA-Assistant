@@ -29,6 +29,14 @@ def _load_dotenv(path: Path) -> None:
 _load_dotenv(ROOT / ".env")
 
 
+def _default_provider() -> str:
+    if p := os.getenv("HANDBOOK_LLM_PROVIDER", "").strip().lower():
+        return p
+    if not os.getenv("OPENAI_API_KEY") and os.getenv("GEMINI_API_KEY"):
+        return "gemini"
+    return "openai"
+
+
 def _env_bool(name: str, default: bool) -> bool:
     raw = os.getenv(name)
     if raw is None:
@@ -65,9 +73,12 @@ class Settings:
     # In-memory vector store only: .npz cache of chunk vectors (the Docker image fills it at build time).
     vector_cache: Path | None = field(default_factory=lambda: Path(p) if (p := os.getenv("HANDBOOK_VECTOR_CACHE")) else None)
     qdrant_api_key: str | None = field(default_factory=lambda: os.getenv("QDRANT_API_KEY") or None)  # Qdrant Cloud
-    # Answer generation: "auto" uses the LLM when OPENAI_API_KEY is set, otherwise extractive.
+    # Answer generation: "auto" uses the LLM when the provider's API key is set, otherwise extractive.
     answer_mode: str = field(default_factory=lambda: os.getenv("HANDBOOK_ANSWER_MODE", "auto"))
+    # LLM provider: "openai" or "gemini". Unset: OpenAI if OPENAI_API_KEY is set, else Gemini if GEMINI_API_KEY is.
+    llm_provider: str = field(default_factory=lambda: _default_provider())
     openai_model: str = field(default_factory=lambda: os.getenv("HANDBOOK_OPENAI_MODEL", "gpt-5.5"))
+    gemini_model: str = field(default_factory=lambda: os.getenv("HANDBOOK_GEMINI_MODEL", "gemini-2.5-flash"))
     llm_effort: str = field(default_factory=lambda: os.getenv("HANDBOOK_LLM_EFFORT", "medium"))
     max_upload_bytes: int = 10 * 1024 * 1024
     # Questions + uploads per client IP per hour on a public deployment; 0 = unlimited.

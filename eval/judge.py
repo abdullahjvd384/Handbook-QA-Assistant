@@ -84,15 +84,15 @@ class Judge:
 
         settings = Settings()
         if model:
-            settings = replace(settings, openai_model=model)
+            settings = replace(settings, **{f"{settings.llm_provider}_model": model})
         self.llm = LLMAnswerer(settings)
         if not self.llm.available():
-            raise SystemExit("--judge needs OPENAI_API_KEY")
+            raise SystemExit(f"--judge needs {self.llm.key_env}")
         self.effort = effort
 
     @property
     def label(self) -> str:
-        return f"openai:{self.llm.model}"
+        return f"{self.llm.provider}:{self.llm.model}"
 
     @property
     def calls(self) -> int:

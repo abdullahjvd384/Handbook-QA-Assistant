@@ -52,7 +52,7 @@ class QAService:
         if mode not in {"llm", "extractive"}:
             raise ValueError("mode must be 'auto', 'llm' or 'extractive'")
         if mode == "llm" and not self.llm_available():
-            raise ValueError("LLM mode requested but OPENAI_API_KEY is not configured")
+            raise ValueError(f"LLM mode requested but {self.llm.key_env} is not configured")
         return mode
 
     # ------------------------------------------------------------------

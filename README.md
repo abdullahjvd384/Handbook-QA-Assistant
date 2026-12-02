@@ -92,7 +92,7 @@ On first start the embedding model (`BAAI/bge-small-en-v1.5`, ONNX, about 70 MB)
 
 **Settings:** copy `.env.example` to `.env` and fill in what you need: API key, models, re-ranker, Qdrant URL. Shell environment variables take precedence. `.env` is git-ignored; never commit keys.
 
-**Optional:** to get LLM-written answers, set your OpenAI key in `.env` or in the shell before starting.
+**Optional:** to get LLM-written answers, set an OpenAI key (or a Gemini key, see section 7) in `.env` or in the shell before starting.
 
 ```bash
 export OPENAI_API_KEY=sk-proj-...          # Windows PowerShell: $env:OPENAI_API_KEY="sk-proj-..."
@@ -335,10 +335,13 @@ The ablation (`--ablation`) compares 11 retrieval configurations: BM25 / dense /
 
 | env var | default | |
 |---|---|---|
-| `OPENAI_API_KEY` | (unset) | Enables LLM answers in `auto` mode. |
+| `HANDBOOK_LLM_PROVIDER` | see note | `openai` or `gemini`. If unset: OpenAI when `OPENAI_API_KEY` is set, otherwise Gemini when `GEMINI_API_KEY` is set. |
+| `OPENAI_API_KEY` | (unset) | Enables LLM answers in `auto` mode with OpenAI. |
+| `GEMINI_API_KEY` | (unset) | Google AI Studio key. Enables LLM answers with Gemini through its OpenAI-compatible API (same code path, same prompts and checks). |
 | `HANDBOOK_ANSWER_MODE` | `auto` | `auto` / `llm` / `extractive`. |
 | `HANDBOOK_OPENAI_MODEL` | `gpt-5.5` | OpenAI model ID. |
-| `HANDBOOK_LLM_EFFORT` | `medium` | `low` / `medium` / `high` (OpenAI `reasoning_effort`). |
+| `HANDBOOK_GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model ID. |
+| `HANDBOOK_LLM_EFFORT` | `medium` | `none` / `low` / `medium` / `high` (`reasoning_effort`; `none` turns thinking off on models that allow it, the cheapest setting). |
 | `HANDBOOK_TODAY` | real date | Override "today" for lifecycle decisions. |
 | `HANDBOOK_DENSE` | `1` | Set `0` to disable dense search (BM25 only, fully offline). |
 | `HANDBOOK_DENSE_MODEL` | `fastembed:BAAI/bge-small-en-v1.5` | Embedding model, `fastembed:<name>` or `model2vec:<name>`. Changing it re-embeds the Qdrant collection automatically. |
