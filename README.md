@@ -16,7 +16,7 @@ The handbook mixes Markdown, CSV, plain text, HTML, PDF and Word files. Some doc
 
 * It runs on Azure Container Apps and may take a few seconds to wake up.
 * It is limited to 30 questions per hour per visitor.
-* To save API credits it uses `gpt-5.4-mini`; the results below were measured with `gpt-5.5`. See section 8.
+* To save API credits it uses Gemini `gemini-2.5-flash` with thinking off; the results below were measured with OpenAI `gpt-5.5`. See section 8.
 
 ![An answer with its citations; clicking [1] opens the original PDF with the quoted sentence highlighted](docs/screenshot-citation.png)
 
@@ -383,18 +383,18 @@ az containerapp create -n handbook-qa -g handbook-qa-rg --environment handbook-e
   --image <registry>.azurecr.io/handbook-qa:v1 --registry-server <registry>.azurecr.io \
   --registry-username <registry> --registry-password <acr-password> \
   --ingress external --target-port 8080 --cpu 0.5 --memory 1.0Gi --min-replicas 0 --max-replicas 1 \
-  --secrets openai-key=<sk-...> --env-vars OPENAI_API_KEY=secretref:openai-key \
-  HANDBOOK_OPENAI_MODEL=gpt-5.4-mini HANDBOOK_LLM_EFFORT=low HANDBOOK_RATE_LIMIT=30
+  --secrets gemini-key=<gemini-key> --env-vars HANDBOOK_LLM_PROVIDER=gemini GEMINI_API_KEY=secretref:gemini-key \
+  HANDBOOK_GEMINI_MODEL=gemini-2.5-flash HANDBOOK_LLM_EFFORT=none HANDBOOK_RATE_LIMIT=30
 ```
 
 To ship a new version: build, push it under a new tag, then run `az containerapp update -n handbook-qa -g handbook-qa-rg --image <registry>.azurecr.io/handbook-qa:<tag>`.
 
 How the deployment controls cost and keeps the key safe:
 
-* The OpenAI key is an Azure secret. It is not in the image or the repo.
+* The API key is an Azure secret. It is not in the image or the repo. (An OpenAI key works the same way: `--secrets openai-key=<sk-...>` with `OPENAI_API_KEY=secretref:openai-key`.)
 * `--max-replicas 1` caps compute, and `--min-replicas 0` scales to zero when idle. Measured cold start: about 3 s.
 * `HANDBOOK_RATE_LIMIT` caps API spend per visitor. It counts the address the Azure proxy appends to `X-Forwarded-For`, so a forged header can't reset it (tested).
-* The demo uses `gpt-5.4-mini` with low effort to save credits. The evaluation in `eval/RESULTS.md` was measured with `gpt-5.5`.
+* The demo uses Gemini `gemini-2.5-flash` with thinking off to save credits. The evaluation in `eval/RESULTS.md` was measured with OpenAI `gpt-5.5`.
 
 Uploaded documents live in the container's filesystem and disappear when the app scales to zero or is redeployed.
 
@@ -425,7 +425,7 @@ Dockerfile            production image (model and chunk vectors baked in), see s
 
 * **The evaluation set is my own.** 106 questions, written by me. The held-out set informed two late fixes, so it is no longer blind (DECISIONS.md section 4). Your own questions are the real test.
 * **Extractive mode is a safety net, not the main mode.** It scores 33.3% on casually worded questions, against 100% in LLM mode, because it can't infer.
-* **The live demo trades quality for cost.** `gpt-5.4-mini` with low effort can give shorter answers than the measured `gpt-5.5`, for example leaving out an upcoming policy change.
+* **The live demo trades quality for cost.** `gemini-2.5-flash` with thinking off was spot-checked, not run through the full evaluation, and can give shorter answers than the measured `gpt-5.5`, for example leaving out an upcoming policy change.
 * **No authentication or access control.** Anyone with the link can ask and upload. Demo uploads disappear when the app scales to zero.
 * **Built for about 60 documents.** BM25 and the document texts are rebuilt in memory at startup. Scaling up would need BM25 inside Qdrant and incremental indexing (DECISIONS.md section 6).
 * **No OCR.** Scanned PDFs are rejected with a clear message.
